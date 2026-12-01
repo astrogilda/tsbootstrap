@@ -21,7 +21,7 @@ concurrency:
 jobs:
   sync:
     name: Sync lockfile and release date
-    runs-on: ubicloud-standard-2
+    runs-on: ubuntu-latest
     # The bot's own sync commit also triggers this workflow; the diff check
     # below makes that second run a no-op rather than a loop.
     steps:
@@ -33,7 +33,7 @@ jobs:
           token: ${{ secrets.RELEASE_PLEASE_TOKEN }}
           persist-credentials: true
 
-      - uses: astral-sh/setup-uv@bec219d24cd3e171d82865faccec33120bb574f4 # v10.1.0
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           # pyproject.toml's required-version is a floor; install exactly that floor.
           resolution-strategy: lowest

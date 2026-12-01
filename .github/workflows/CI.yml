@@ -43,14 +43,14 @@ jobs:
     # Batch-only CI (2026-11-09): runs on the merge-train pull request and on main, never on a plain pull request.
     if: github.event_name != 'pull_request' || startsWith(github.head_ref, 'merge-train/')
     name: Lint
-    runs-on: ubicloud-standard-2
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       - name: Set up uv and Python 3.11
-        uses: astral-sh/setup-uv@bec219d24cd3e171d82865faccec33120bb574f4 # v10.1.0
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           # pyproject.toml's required-version is a floor; install exactly that floor.
           resolution-strategy: lowest
@@ -71,14 +71,14 @@ jobs:
     # Batch-only CI (2026-11-09): runs on the merge-train pull request and on main, never on a plain pull request.
     if: github.event_name != 'pull_request' || startsWith(github.head_ref, 'merge-train/')
     name: Types (mypy + pyright)
-    runs-on: ubicloud-standard-2
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       - name: Set up uv and Python 3.12
-        uses: astral-sh/setup-uv@bec219d24cd3e171d82865faccec33120bb574f4 # v10.1.0
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           # pyproject.toml's required-version is a floor; install exactly that floor.
           resolution-strategy: lowest
@@ -100,7 +100,7 @@ jobs:
     # Batch-only CI (2026-11-09): runs on the merge-train pull request and on main, never on a plain pull request.
     if: github.event_name != 'pull_request' || startsWith(github.head_ref, 'merge-train/')
     name: Test (Linux, Python ${{ matrix.python-version }})
-    runs-on: ubicloud-standard-4
+    runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
@@ -113,7 +113,7 @@ jobs:
           fetch-depth: 0
 
       - name: Set up uv and Python ${{ matrix.python-version }}
-        uses: astral-sh/setup-uv@bec219d24cd3e171d82865faccec33120bb574f4 # v10.1.0
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           # pyproject.toml's required-version is a floor; install exactly that floor.
           resolution-strategy: lowest
@@ -152,7 +152,7 @@ jobs:
     # Batch-only CI (2026-11-09): runs on the merge-train pull request and on main, never on a plain pull request.
     if: github.event_name != 'pull_request' || startsWith(github.head_ref, 'merge-train/')
     name: Per-file coverage gate
-    runs-on: ubicloud-standard-4
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -160,7 +160,7 @@ jobs:
           fetch-depth: 0
 
       - name: Set up uv and Python 3.12
-        uses: astral-sh/setup-uv@bec219d24cd3e171d82865faccec33120bb574f4 # v10.1.0
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           # pyproject.toml's required-version is a floor; install exactly that floor.
           resolution-strategy: lowest
@@ -194,14 +194,14 @@ jobs:
     # Batch-only CI (2026-11-09): runs on the merge-train pull request and on main, never on a plain pull request.
     if: github.event_name != 'pull_request' || startsWith(github.head_ref, 'merge-train/')
     name: Execute tutorial notebooks
-    runs-on: ubicloud-standard-2
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       - name: Set up uv and Python 3.11
-        uses: astral-sh/setup-uv@bec219d24cd3e171d82865faccec33120bb574f4 # v10.1.0
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           # pyproject.toml's required-version is a floor; install exactly that floor.
           resolution-strategy: lowest
@@ -225,7 +225,7 @@ jobs:
     # Batch-only CI (2026-11-09): runs on the merge-train pull request and on main, never on a plain pull request.
     if: github.event_name != 'pull_request' || startsWith(github.head_ref, 'merge-train/')
     name: Test Docs Build
-    runs-on: ubicloud-standard-2
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -233,7 +233,7 @@ jobs:
           fetch-depth: 0
 
       - name: Set up uv and Python 3.11
-        uses: astral-sh/setup-uv@bec219d24cd3e171d82865faccec33120bb574f4 # v10.1.0
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           # pyproject.toml's required-version is a floor; install exactly that floor.
           resolution-strategy: lowest
