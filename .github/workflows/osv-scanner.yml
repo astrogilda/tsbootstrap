@@ -32,7 +32,8 @@ jobs:
   # newly introduced vulnerability, and publish SARIF where code scanning is enabled.
   scan-pr:
     name: osv-scan
-    if: github.event_name == 'pull_request'
+    # The merge train scans the combined dependency diff before landing.
+    if: github.event_name == 'pull_request' && startsWith(github.head_ref, 'merge-train/')
     runs-on: ubuntu-latest
     permissions:
       security-events: write # upload SARIF to code scanning
