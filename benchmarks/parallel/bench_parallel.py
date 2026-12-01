@@ -39,7 +39,6 @@ from benchmarks.parallel import proto  # noqa: E402
 from benchmarks.parallel.profile_time import METHODS, _ar1, _var1  # noqa: E402
 from tsbootstrap import bootstrap  # noqa: E402
 from tsbootstrap.dispatch import get_values_executor  # noqa: E402
-from tsbootstrap.rng import resolve_seed_sequence  # noqa: E402
 
 
 def best(fn, repeats):
@@ -56,7 +55,7 @@ def best(fn, repeats):
 
 def run_values(setup, spec, B, backend):
     return get_values_executor(spec, backend)(
-        setup.prepared, spec, resolve_seed_sequence(0), B, setup.n_obs, setup.sim_dtype
+        setup.prepared, spec, setup.root_ss, B, setup.n_obs, setup.sim_dtype
     )
 
 
@@ -69,9 +68,8 @@ def reference(x, spec, B):
 
 
 def run_ppe(ex, setup, spec, B, shm, idx=True):
-    desc = proto.root_descriptor(resolve_seed_sequence(0), B, advance=False)
     nc = proto.n_chunks(B)
-    args = (setup.prepared, spec, desc, B, setup.n_obs, setup.sim_dtype.str)
+    args = (setup.prepared, spec, setup.root_ss.state, B, setup.n_obs, setup.sim_dtype.str)
     if not shm:
         futs = [ex.submit(proto.chunk_task, c, *args) for c in range(nc)]
         return proto.assemble([f.result() for f in futs], B)
@@ -97,9 +95,8 @@ def run_ppe(ex, setup, spec, B, shm, idx=True):
 
 
 def run_mizu(pool, setup, spec, B, shm, idx=True):
-    desc = proto.root_descriptor(resolve_seed_sequence(0), B, advance=False)
     nc = proto.n_chunks(B)
-    args = (setup.prepared, spec, desc, B, setup.n_obs, setup.sim_dtype.str)
+    args = (setup.prepared, spec, setup.root_ss.state, B, setup.n_obs, setup.sim_dtype.str)
     if not shm:
         res = pool.map(proto.chunk_task, range(nc), args=args, n_chunks=nc).collect()
         return proto.assemble(res, B)
@@ -131,9 +128,8 @@ def same(a, b):
 
 
 def run_reduce(kind, pool_or_ex, setup, spec, B):
-    desc = proto.root_descriptor(resolve_seed_sequence(0), B, advance=False)
     nc = proto.n_chunks(B)
-    args = (setup.prepared, spec, desc, B, setup.n_obs, setup.sim_dtype.str)
+    args = (setup.prepared, spec, setup.root_ss.state, B, setup.n_obs, setup.sim_dtype.str)
     if kind == "ppe":
         parts = [
             f.result() for f in [pool_or_ex.submit(proto.reduce_task, c, *args) for c in range(nc)]
@@ -144,8 +140,7 @@ def run_reduce(kind, pool_or_ex, setup, spec, B):
 
 
 def serial_reduce(setup, spec, B):
-    desc = proto.root_descriptor(resolve_seed_sequence(0), B, advance=False)
-    args = (setup.prepared, spec, desc, B, setup.n_obs, setup.sim_dtype.str)
+    args = (setup.prepared, spec, setup.root_ss.state, B, setup.n_obs, setup.sim_dtype.str)
     return np.concatenate([proto.reduce_task(c, *args) for c in range(proto.n_chunks(B))])
 
 

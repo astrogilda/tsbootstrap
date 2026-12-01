@@ -7,8 +7,8 @@
 """Where does tsbootstrap's time go? Stage 1 of the process-parallel backend study.
 
 Decomposes one ``bootstrap()`` call on the numpy backend into its serial phases (setup and
-fit, seed spawn, generator construction, the vectorised chunk kernel, concatenation, and
-sample assembly), times the compiled backend beside it, and prices the hand-off a
+fit, stream derivation and the chunk kernels), times the compiled backend beside it,
+and prices the hand-off a
 process-parallel backend would pay: pickling the prepared context out, and returning the
 (B, n[, d]) values and (B, n) indices either by pickle or by one copy into shared memory.
 
@@ -37,8 +37,9 @@ from tsbootstrap import (
     bootstrap,
     bootstrap_reduce,
 )
-from tsbootstrap.dispatch import _CHUNK_KERNELS, _CHUNK_SIZE, _chunked_seeds
-from tsbootstrap.rng import generators_from_seeds, resolve_seed_sequence, spawn_seed_sequences
+from tsbootstrap.dispatch import _CHUNK_KERNELS, _CHUNK_SIZE, _chunk_runs
+from tsbootstrap.results import BootstrapResult
+from tsbootstrap.rng import ReplicateStreams
 
 
 def _ar1(n: int) -> np.ndarray:
@@ -63,7 +64,7 @@ def _var1(n: int, d: int) -> np.ndarray:
 METHODS = {
     "iid": (lambda: IID(), "uni"),
     "moving": (lambda: MovingBlock(block_length=20), "uni"),
-    "stationary": (lambda: StationaryBlock(avg_block_length=20), "uni"),
+    "stationary": (lambda: StationaryBlock(block_length=20), "uni"),
     "ar2": (lambda: ResidualBootstrap(model=AR(order=2)), "uni"),
     "sieve": (lambda: SieveAR(), "uni"),
     "var3": (lambda: ResidualBootstrap(model=VAR(order=1)), "var"),
@@ -104,25 +105,32 @@ def cell(name: str, n: int, B: int, repeats: int) -> dict:
     # Phase decomposition of the numpy values path.
     setup = api._setup_run(x, spec, B, 0, None)
     out["setup_fit"] = best(lambda: api._setup_run(x, spec, B, 0, None), repeats)
-    out["spawn"] = best(lambda: spawn_seed_sequences(resolve_seed_sequence(0), B), repeats)
-    seeds = spawn_seed_sequences(resolve_seed_sequence(0), B)
-    out["generators"] = best(lambda: generators_from_seeds(seeds), repeats)
     kernel = _CHUNK_KERNELS[type(spec)]
-    chunks = _chunked_seeds(resolve_seed_sequence(0), B)
 
     def run_kernels():
-        return [kernel(setup.prepared, spec, c, setup.n_obs, setup.sim_dtype) for c in chunks]
+        return list(
+            _chunk_runs(
+                kernel, setup.prepared, spec, setup.root_ss, B, setup.n_obs, setup.sim_dtype
+            )
+        )
 
-    out["kernels_incl_generators"] = best(run_kernels, repeats)
-    res = run_kernels()
-    vals = [r[0] for r in res]
-    idxs = [r[1] for r in res if r[1] is not None]
-    out["concat"] = best(lambda: np.concatenate(vals) if len(vals) > 1 else vals[0], repeats)
+    out["kernels_incl_streams"] = best(run_kernels, repeats)
+    chunks = run_kernels()
+
+    def derive_streams():
+        for start, values, _ in chunks:
+            ReplicateStreams(setup.root_ss, start, len(values))
+
+    out["derive_streams"] = best(derive_streams, repeats)
+    vals = [values for _, values, _ in chunks]
+    idxs = [indices for _, _, indices in chunks if indices is not None]
+    out["concat_for_handoff"] = best(
+        lambda: np.concatenate(vals) if len(vals) > 1 else vals[0], repeats
+    )
     values_b = np.concatenate(vals) if len(vals) > 1 else vals[0]
     indices_b = (np.concatenate(idxs) if len(idxs) > 1 else idxs[0]) if idxs else None
-    out["assemble"] = best(
-        lambda: api._assemble_samples(values_b, indices_b, setup.was_1d, B), repeats
-    )
+    metadata = setup.metadata(backend="numpy")
+    out["wrap_result"] = best(lambda: BootstrapResult(values_b, indices_b, metadata), repeats)
 
     # Hand-off a process backend would pay.
     out_bytes = values_b.nbytes + (0 if indices_b is None else indices_b.nbytes)
@@ -152,7 +160,7 @@ def cell(name: str, n: int, B: int, repeats: int) -> dict:
 
     out["prepared_pickle_roundtrip"] = best(prepared_pickle_rt, repeats)
     out["n_chunks"] = len(chunks)
-    out["chunk_size"] = _CHUNK_SIZE
+    out["chunk_size_ceiling"] = _CHUNK_SIZE
     return out
 
 

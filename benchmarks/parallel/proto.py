@@ -1,7 +1,7 @@
 """Prototype process-parallel drivers for the numpy chunk kernels (stage 2 of the study).
 
 Every driver runs the SAME per-spec numpy chunk kernel over the SAME fixed chunk grid
-(``dispatch._CHUNK_SIZE`` replicates per chunk, replicate i bound to child i of the root
+(up to 2,048 replicates per task, replicate i bound to child i of the root
 SeedSequence), so each must reproduce ``backend="numpy"`` byte for byte for any worker count.
 They differ only in how work and results cross processes:
 
@@ -19,7 +19,10 @@ from multiprocessing import shared_memory
 
 import numpy as np
 
-from tsbootstrap.dispatch import _CHUNK_KERNELS, _CHUNK_SIZE
+from tsbootstrap.dispatch import _CHUNK_KERNELS
+from tsbootstrap.rng import ReplicateStreams
+
+_TASK_ROWS = 2048
 
 
 def _ensure() -> None:
@@ -28,45 +31,18 @@ def _ensure() -> None:
     api._ensure_executors()
 
 
-def child_seeds(root_desc: tuple, start: int, size: int) -> list[np.random.SeedSequence]:
-    """Children ``start .. start+size`` of the root, built directly (no O(B) spawn).
-
-    numpy's ``SeedSequence.spawn`` constructs child ``i`` as
-    ``SeedSequence(entropy, spawn_key=spawn_key + (n_children_spawned + i,), pool_size)``;
-    building the same object here makes worker-side derivation O(chunk), not O(B).
-    """
-    entropy, spawn_key, pool_size, first = root_desc
-    return [
-        np.random.SeedSequence(
-            entropy, spawn_key=(*spawn_key, first + start + i), pool_size=pool_size
-        )
-        for i in range(size)
-    ]
-
-
-def root_descriptor(root: np.random.SeedSequence, n: int, advance: bool) -> tuple:
-    """Describe the root for workers.
-
-    ``n_children_spawned`` is read-only, so a caller-owned root is advanced by a real
-    ``spawn(n)`` (O(n) objects, discarded) to keep its counter exactly where the serial path
-    leaves it. A root private to this call (an int, ``None`` or Generator seed) needs no advance.
-    """
-    desc = (root.entropy, tuple(root.spawn_key), root.pool_size, root.n_children_spawned)
-    if advance:
-        root.spawn(n)
-    return desc
-
-
-def chunk_task(c, prepared, spec, root_desc, B, n_obs, dtype_str, chunk_size=_CHUNK_SIZE):
+def chunk_task(c, prepared, spec, root_desc, B, n_obs, dtype_str, chunk_size=_TASK_ROWS):
     _ensure()
     start = c * chunk_size
     size = min(chunk_size, B - start)
     kernel = _CHUNK_KERNELS[type(spec)]
-    return kernel(prepared, spec, child_seeds(root_desc, start, size), n_obs, np.dtype(dtype_str))
+    root = np.random.SeedSequence(**root_desc)
+    streams = ReplicateStreams(root, start, size)
+    return kernel(prepared, spec, streams, n_obs, np.dtype(dtype_str), None, None)
 
 
 def chunk_task_shm(
-    c, prepared, spec, root_desc, B, n_obs, dtype_str, vname, vshape, iname, chunk_size=_CHUNK_SIZE
+    c, prepared, spec, root_desc, B, n_obs, dtype_str, vname, vshape, iname, chunk_size=_TASK_ROWS
 ):
     values, indices = chunk_task(c, prepared, spec, root_desc, B, n_obs, dtype_str, chunk_size)
     start = c * chunk_size
@@ -88,9 +64,11 @@ def chunk_task_shm(
     return None
 
 
-def reduce_task(c, prepared, spec, root_desc, B, n_obs, dtype_str, chunk_size=_CHUNK_SIZE):
+def reduce_task(c, prepared, spec, root_desc, B, n_obs, dtype_str, chunk_size=_TASK_ROWS):
     values, _ = chunk_task(c, prepared, spec, root_desc, B, n_obs, dtype_str, chunk_size)
-    return np.ascontiguousarray(values.mean(axis=1).reshape(values.shape[0], -1), dtype=np.float64)
+    return np.ascontiguousarray(
+        values.mean(axis=1, dtype=np.float64).reshape(values.shape[0], -1), dtype=np.float64
+    )
 
 
 def warm(_i: int = 0) -> int:
@@ -98,7 +76,7 @@ def warm(_i: int = 0) -> int:
     return 0
 
 
-def n_chunks(B: int, chunk_size: int = _CHUNK_SIZE) -> int:
+def n_chunks(B: int, chunk_size: int = _TASK_ROWS) -> int:
     return -(-B // chunk_size)
 
 
