@@ -37,7 +37,9 @@ def child_seeds(root_desc: tuple, start: int, size: int) -> list[np.random.SeedS
     """
     entropy, spawn_key, pool_size, first = root_desc
     return [
-        np.random.SeedSequence(entropy, spawn_key=(*spawn_key, first + start + i), pool_size=pool_size)
+        np.random.SeedSequence(
+            entropy, spawn_key=(*spawn_key, first + start + i), pool_size=pool_size
+        )
         for i in range(size)
     ]
 
@@ -63,8 +65,9 @@ def chunk_task(c, prepared, spec, root_desc, B, n_obs, dtype_str, chunk_size=_CH
     return kernel(prepared, spec, child_seeds(root_desc, start, size), n_obs, np.dtype(dtype_str))
 
 
-def chunk_task_shm(c, prepared, spec, root_desc, B, n_obs, dtype_str, vname, vshape, iname,
-                   chunk_size=_CHUNK_SIZE):
+def chunk_task_shm(
+    c, prepared, spec, root_desc, B, n_obs, dtype_str, vname, vshape, iname, chunk_size=_CHUNK_SIZE
+):
     values, indices = chunk_task(c, prepared, spec, root_desc, B, n_obs, dtype_str, chunk_size)
     start = c * chunk_size
     vs = shared_memory.SharedMemory(name=vname, track=False)
@@ -115,14 +118,20 @@ class ShmOut:
         nbytes = int(np.prod(vshape)) * self.dtype.itemsize
         self.v = shared_memory.SharedMemory(create=True, size=max(nbytes, 1))
         self.i = (
-            shared_memory.SharedMemory(create=True, size=max(B * n_obs * 4, 1)) if with_indices else None
+            shared_memory.SharedMemory(create=True, size=max(B * n_obs * 4, 1))
+            if with_indices
+            else None
         )
         self.vshape = vshape
         self.B, self.n_obs = B, n_obs
 
     def arrays(self, copy=True):
         v = np.ndarray(self.vshape, dtype=self.dtype, buffer=self.v.buf)
-        i = None if self.i is None else np.ndarray((self.B, self.n_obs), dtype=np.int32, buffer=self.i.buf)
+        i = (
+            None
+            if self.i is None
+            else np.ndarray((self.B, self.n_obs), dtype=np.int32, buffer=self.i.buf)
+        )
         if copy:
             v = v.copy()
             i = None if i is None else i.copy()

@@ -86,7 +86,9 @@ def cell(name: str, n: int, B: int, repeats: int) -> dict:
     x = _ar1(n) if kind == "uni" else _var1(n, 3)
     out: dict = {"method": name, "n": n, "B": B}
 
-    out["numpy_total"] = best(lambda: bootstrap(x, method=spec, n_bootstraps=B, random_state=0), repeats)
+    out["numpy_total"] = best(
+        lambda: bootstrap(x, method=spec, n_bootstraps=B, random_state=0), repeats
+    )
     try:
         out["compiled_total"] = best(
             lambda: bootstrap(x, method=spec, n_bootstraps=B, random_state=0, backend="compiled"),
@@ -115,10 +117,12 @@ def cell(name: str, n: int, B: int, repeats: int) -> dict:
     res = run_kernels()
     vals = [r[0] for r in res]
     idxs = [r[1] for r in res if r[1] is not None]
-    out["concat"] = best(lambda: (np.concatenate(vals) if len(vals) > 1 else vals[0]), repeats)
+    out["concat"] = best(lambda: np.concatenate(vals) if len(vals) > 1 else vals[0], repeats)
     values_b = np.concatenate(vals) if len(vals) > 1 else vals[0]
     indices_b = (np.concatenate(idxs) if len(idxs) > 1 else idxs[0]) if idxs else None
-    out["assemble"] = best(lambda: api._assemble_samples(values_b, indices_b, setup.was_1d, B), repeats)
+    out["assemble"] = best(
+        lambda: api._assemble_samples(values_b, indices_b, setup.was_1d, B), repeats
+    )
 
     # Hand-off a process backend would pay.
     out_bytes = values_b.nbytes + (0 if indices_b is None else indices_b.nbytes)
@@ -126,7 +130,7 @@ def cell(name: str, n: int, B: int, repeats: int) -> dict:
     payload = (values_b, indices_b)
 
     def pickle_rt():
-        return pickle.loads(pickle.dumps(payload, protocol=5))
+        return pickle.loads(pickle.dumps(payload, protocol=5))  # noqa: S301 - local benchmark data
 
     out["out_pickle_roundtrip"] = best(pickle_rt, repeats)
     dst_v = np.empty_like(values_b)
@@ -140,7 +144,13 @@ def cell(name: str, n: int, B: int, repeats: int) -> dict:
     out["out_one_copy"] = best(one_copy, repeats)
     prep = pickle.dumps((setup.prepared, spec), protocol=5)
     out["prepared_bytes"] = len(prep)
-    out["prepared_pickle_roundtrip"] = best(lambda: pickle.loads(pickle.dumps((setup.prepared, spec), protocol=5)), repeats)
+
+    def prepared_pickle_rt():
+        return pickle.loads(  # noqa: S301 - local benchmark data
+            pickle.dumps((setup.prepared, spec), protocol=5)
+        )
+
+    out["prepared_pickle_roundtrip"] = best(prepared_pickle_rt, repeats)
     out["n_chunks"] = len(chunks)
     out["chunk_size"] = _CHUNK_SIZE
     return out

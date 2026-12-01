@@ -24,11 +24,13 @@ import os
 import sys
 import time
 from concurrent.futures import ProcessPoolExecutor
+from functools import partial
+from pathlib import Path
 from statistics import median
 
 import numpy as np
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 import pymizu  # noqa: E402
 
@@ -52,6 +54,12 @@ def best(fn, repeats):
     return round(min(s), 5), round(median(s), 5)
 
 
+def run_values(setup, spec, B, backend):
+    return get_values_executor(spec, backend)(
+        setup.prepared, spec, resolve_seed_sequence(0), B, setup.n_obs, setup.sim_dtype
+    )
+
+
 def reference(x, spec, B):
     setup = api._setup_run(x, spec, B, 0, None)
     v, i = get_values_executor(spec, "numpy")(
@@ -71,7 +79,15 @@ def run_ppe(ex, setup, spec, B, shm, idx=True):
     out = proto.ShmOut(vshape, setup.sim_dtype, B, setup.n_obs, idx)
     try:
         futs = [
-            ex.submit(proto.chunk_task_shm, c, *args, out.v.name, vshape, None if out.i is None else out.i.name) for c in range(nc)
+            ex.submit(
+                proto.chunk_task_shm,
+                c,
+                *args,
+                out.v.name,
+                vshape,
+                None if out.i is None else out.i.name,
+            )
+            for c in range(nc)
         ]
         for f in futs:
             f.result()
@@ -91,7 +107,10 @@ def run_mizu(pool, setup, spec, B, shm, idx=True):
     out = proto.ShmOut(vshape, setup.sim_dtype, B, setup.n_obs, idx)
     try:
         pool.map(
-            proto.chunk_task_shm, range(nc), args=(*args, out.v.name, vshape, None if out.i is None else out.i.name), n_chunks=nc
+            proto.chunk_task_shm,
+            range(nc),
+            args=(*args, out.v.name, vshape, None if out.i is None else out.i.name),
+            n_chunks=nc,
         ).collect()
         return out.arrays(copy=True)
     finally:
@@ -116,7 +135,9 @@ def run_reduce(kind, pool_or_ex, setup, spec, B):
     nc = proto.n_chunks(B)
     args = (setup.prepared, spec, desc, B, setup.n_obs, setup.sim_dtype.str)
     if kind == "ppe":
-        parts = [f.result() for f in [pool_or_ex.submit(proto.reduce_task, c, *args) for c in range(nc)]]
+        parts = [
+            f.result() for f in [pool_or_ex.submit(proto.reduce_task, c, *args) for c in range(nc)]
+        ]
     else:
         parts = pool_or_ex.map(proto.reduce_task, range(nc), args=args, n_chunks=nc).collect()
     return np.concatenate(parts)
@@ -138,21 +159,28 @@ CELLS = [
 def main():
     repeats = int(sys.argv[1]) if len(sys.argv) > 1 else 3
     workers = [int(w) for w in os.environ.get("WORKERS", "1,2,4,8").split(",")]
-    print(json.dumps({"python": sys.version.split()[0], "numpy": np.__version__,
-                      "cpus": os.cpu_count()}), flush=True)
+    print(
+        json.dumps(
+            {"python": sys.version.split()[0], "numpy": np.__version__, "cpus": os.cpu_count()}
+        ),
+        flush=True,
+    )
     for m, n, B in CELLS:  # single-process baselines, once per cell
         make, kind = METHODS[m]
         spec = make()
         x = _ar1(n) if kind == "uni" else _var1(n, 3)
         setup, v, i = reference(x, spec, B)
-        row = {"base": m, "n": n, "B": B, "out_mb": round((v.nbytes + (0 if i is None else i.nbytes)) / 1e6, 1)}
-        row["numpy_values"] = best(lambda: get_values_executor(spec, "numpy")(
-            setup.prepared, spec, resolve_seed_sequence(0), B, setup.n_obs, setup.sim_dtype), repeats)
-        row["numpy_reduce_mean"] = best(lambda: serial_reduce(setup, spec, B), repeats)
+        row = {
+            "base": m,
+            "n": n,
+            "B": B,
+            "out_mb": round((v.nbytes + (0 if i is None else i.nbytes)) / 1e6, 1),
+        }
+        row["numpy_values"] = best(partial(run_values, setup, spec, B, "numpy"), repeats)
+        row["numpy_reduce_mean"] = best(partial(serial_reduce, setup, spec, B), repeats)
         try:
             bootstrap(x, method=spec, n_bootstraps=B, random_state=0, backend="compiled")
-            row["compiled_values"] = best(lambda: get_values_executor(spec, "compiled")(
-                setup.prepared, spec, resolve_seed_sequence(0), B, setup.n_obs, setup.sim_dtype), repeats)
+            row["compiled_values"] = best(partial(run_values, setup, spec, B, "compiled"), repeats)
         except Exception as exc:  # noqa: BLE001 - recorded, not hidden
             row["compiled_values"] = f"unsupported: {type(exc).__name__}"
         print(json.dumps(row), flush=True)
@@ -168,7 +196,9 @@ def main():
         ex = ProcessPoolExecutor(max_workers=w)
         list(ex.map(proto.warm, range(w * 4)))
         t_e = time.perf_counter() - t
-        print(json.dumps({"startup": w, "mizu_s": round(t_m, 4), "ppe_s": round(t_e, 4)}), flush=True)
+        print(
+            json.dumps({"startup": w, "mizu_s": round(t_m, 4), "ppe_s": round(t_e, 4)}), flush=True
+        )
         for m, n, B in CELLS:
             make, kind = METHODS[m]
             spec = make()
@@ -180,18 +210,18 @@ def main():
             row = {"method": m, "n": n, "B": B, "w": w}
             ident = {}
             for name, fn in (
-                ("ppe", lambda: run_ppe(ex, setup, spec, B, False)),
-                ("ppe_shm", lambda: run_ppe(ex, setup, spec, B, True, has_idx)),
-                ("mizu", lambda: run_mizu(pool, setup, spec, B, False)),
-                ("mizu_shm", lambda: run_mizu(pool, setup, spec, B, True, has_idx)),
+                ("ppe", partial(run_ppe, ex, setup, spec, B, False)),
+                ("ppe_shm", partial(run_ppe, ex, setup, spec, B, True, has_idx)),
+                ("mizu", partial(run_mizu, pool, setup, spec, B, False)),
+                ("mizu_shm", partial(run_mizu, pool, setup, spec, B, True, has_idx)),
             ):
                 ident[name] = same(ref, fn())
                 gc.collect()
                 row[name] = best(fn, repeats)
             red_ref = serial_reduce(setup, spec, B)
             for name, fn in (
-                ("ppe_reduce", lambda: run_reduce("ppe", ex, setup, spec, B)),
-                ("mizu_reduce", lambda: run_reduce("mizu", pool, setup, spec, B)),
+                ("ppe_reduce", partial(run_reduce, "ppe", ex, setup, spec, B)),
+                ("mizu_reduce", partial(run_reduce, "mizu", pool, setup, spec, B)),
             ):
                 ident[name] = fn().tobytes() == red_ref.tobytes()
                 row[name] = best(fn, repeats)
