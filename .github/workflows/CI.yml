@@ -41,14 +41,14 @@ jobs:
   # Lint and static checks (fast, fails early)
   lint:
     name: Lint
-    runs-on: ubicloud-standard-2
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       - name: Set up uv and Python 3.11
-        uses: astral-sh/setup-uv@bec219d24cd3e171d82865faccec33120bb574f4 # v10.1.0
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           # pyproject.toml's required-version is a floor; install exactly that floor.
           resolution-strategy: lowest
@@ -67,14 +67,14 @@ jobs:
   # Static type checking: both mypy and pyright must reach zero errors (blocking).
   types:
     name: Types (mypy + pyright)
-    runs-on: ubicloud-standard-2
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       - name: Set up uv and Python 3.12
-        uses: astral-sh/setup-uv@bec219d24cd3e171d82865faccec33120bb574f4 # v10.1.0
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           # pyproject.toml's required-version is a floor; install exactly that floor.
           resolution-strategy: lowest
@@ -94,7 +94,7 @@ jobs:
   # workflow separately verifies installed wheels on macOS and Windows.
   test:
     name: Test (Linux, Python ${{ matrix.python-version }})
-    runs-on: ubicloud-standard-4
+    runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
@@ -107,7 +107,7 @@ jobs:
           fetch-depth: 0
 
       - name: Set up uv and Python ${{ matrix.python-version }}
-        uses: astral-sh/setup-uv@bec219d24cd3e171d82865faccec33120bb574f4 # v10.1.0
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           # pyproject.toml's required-version is a floor; install exactly that floor.
           resolution-strategy: lowest
@@ -144,7 +144,7 @@ jobs:
   # library, so one cell is the authority.
   coverage-gate:
     name: Per-file coverage gate
-    runs-on: ubicloud-standard-4
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -152,7 +152,7 @@ jobs:
           fetch-depth: 0
 
       - name: Set up uv and Python 3.12
-        uses: astral-sh/setup-uv@bec219d24cd3e171d82865faccec33120bb574f4 # v10.1.0
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           # pyproject.toml's required-version is a floor; install exactly that floor.
           resolution-strategy: lowest
@@ -184,14 +184,14 @@ jobs:
   # This is the execution authority; the docs build only renders committed outputs.
   notebooks:
     name: Execute tutorial notebooks
-    runs-on: ubicloud-standard-2
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       - name: Set up uv and Python 3.11
-        uses: astral-sh/setup-uv@bec219d24cd3e171d82865faccec33120bb574f4 # v10.1.0
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           # pyproject.toml's required-version is a floor; install exactly that floor.
           resolution-strategy: lowest
@@ -213,7 +213,7 @@ jobs:
   # Build and test documentation
   docs:
     name: Test Docs Build
-    runs-on: ubicloud-standard-2
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -221,7 +221,7 @@ jobs:
           fetch-depth: 0
 
       - name: Set up uv and Python 3.11
-        uses: astral-sh/setup-uv@bec219d24cd3e171d82865faccec33120bb574f4 # v10.1.0
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           # pyproject.toml's required-version is a floor; install exactly that floor.
           resolution-strategy: lowest
