@@ -14,6 +14,23 @@ processes unless a row says otherwise.
    :depth: 2
 
 
+Compatibility and replay
+------------------------
+
+``StationaryBlock`` accepts ``avg_block_length`` as an input alias for
+``block_length``. Serialized specifications use ``block_length``.
+
+The compiled backend uses the new versioned random stream recorded in
+``result.metadata.rng_stream``. A run with the same seed can return different
+values than it did on the previous release. Reproduce an older run with the
+recorded tsbootstrap and dependency versions. When passing a NumPy
+``SeedSequence``, both backends now use its current child offset without
+advancing it. Use independent child seeds for independent runs.
+
+``BootstrapResult.values()`` and ``indices()`` now return read-only views.
+Pass ``copy=True`` when you need a writeable array.
+
+
 A process pool does not pay
 ---------------------------
 
