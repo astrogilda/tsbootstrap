@@ -13,26 +13,28 @@ from numpy.typing import NDArray
 
 from tsbootstrap.dispatch import register_chunk_executor
 from tsbootstrap.methods import FrequencyDomain
-from tsbootstrap.rng import generators_from_seeds
+from tsbootstrap.rng import ReplicateStreams
 
 
 @register_chunk_executor(FrequencyDomain)
 def _frequency_domain(
     data: NDArray[np.float64],
     spec: FrequencyDomain,
-    seeds: list[np.random.SeedSequence],
+    streams: ReplicateStreams,
     n_obs: int,
     sim_dtype: np.dtype[np.floating],
+    out_values: NDArray[np.floating] | None = None,
+    out_indices: NDArray[np.int32] | None = None,
 ) -> tuple[NDArray[np.floating], None]:
-    del spec, n_obs  # the transform uses the full input length
+    del spec, n_obs, out_indices  # the transform uses the full input length
     n = data.shape[0]
     spectrum = np.fft.rfft(data, axis=0)
     n_freq = spectrum.shape[0]
 
     # One phase per frequency, shared by all columns. DC is left untouched.
     # For even n, the Nyquist coefficient is real, so only its sign may change.
-    phases = np.zeros((len(seeds), n_freq), dtype=np.float64)
-    for b, generator in enumerate(generators_from_seeds(seeds)):
+    phases = np.zeros((len(streams), n_freq), dtype=np.float64)
+    for b, generator in enumerate(streams):
         if n_freq > 1:
             phases[b, 1:] = generator.uniform(-np.pi, np.pi, size=n_freq - 1)
         if n % 2 == 0:
@@ -40,6 +42,9 @@ def _frequency_domain(
 
     factors = np.exp(1j * phases)[:, :, None]
     values = np.fft.irfft(spectrum[None, :, :] * factors, n=n, axis=1)
+    if out_values is not None:
+        np.copyto(out_values, values)
+        return out_values, None
     return np.ascontiguousarray(values, dtype=sim_dtype), None
 
 

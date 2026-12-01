@@ -19,11 +19,29 @@ from tsbootstrap.methods import (
 )
 
 
+class TestStationaryBlock:
+    class TestPassingCases:
+        @pytest.mark.parametrize("length", ["auto", 7, 7.5])
+        def test_previous_name_loads_and_serializes_canonically(self, length):
+            previous = StationaryBlock.model_validate(
+                {"kind": "stationary_block", "avg_block_length": length}
+            )
+
+            assert previous == StationaryBlock(block_length=length)
+            assert previous.avg_block_length == length
+            assert previous.model_dump() == {"kind": "stationary_block", "block_length": length}
+
+    class TestFailingCases:
+        def test_two_names_are_rejected(self):
+            with pytest.raises(ValidationError, match="Extra inputs are not permitted"):
+                StationaryBlock.model_validate({"avg_block_length": 7, "block_length": 8})
+
+
 class TestMovingBlockSpec:
     def test_defaults_and_construction(self):
         assert MovingBlock().block_length == "auto"
         assert MovingBlock(block_length=10).block_length == 10
-        assert StationaryBlock(avg_block_length=7).avg_block_length == 7
+        assert StationaryBlock(block_length=7).block_length == 7
 
     def test_unknown_param_is_rejected(self):
         with pytest.raises(ValidationError):
