@@ -8,6 +8,7 @@ are no per-block Python loops.
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable
 
 import numpy as np
@@ -16,7 +17,7 @@ from numpy.typing import NDArray
 
 from tsbootstrap.block.pwsd import resolve_block_length
 from tsbootstrap.dispatch import register_chunk_executor
-from tsbootstrap.methods import CircularBlock, MovingBlock, NonOverlappingBlock
+from tsbootstrap.methods import CircularBlock, LocalBlock, MovingBlock, NonOverlappingBlock
 from tsbootstrap.rng import ReplicateStreams
 
 _FLOAT64 = np.dtype(np.float64)
@@ -221,6 +222,81 @@ def _non_overlapping(
         streams,
         length,
         _non_overlapping_starts,
+        wrap=False,
+        sim_dtype=sim_dtype,
+        out_values=out_values,
+        out_indices=out_indices,
+    )
+
+
+def _local_half_width(bandwidth: object, n: int, n_starts: int) -> int:
+    """Kernel half-width, in observations, for the local block bootstrap.
+
+    ``bandwidth`` is the half-width as a fraction of the series length, or ``"auto"`` for
+    ``1 / sqrt(n)``, which makes the half-width grow like ``sqrt(n)``. The half-width is at
+    least one observation and never wider than the range of legal block starts.
+    """
+    half = (
+        int(round(math.sqrt(n))) if bandwidth == "auto" else int(round(float(bandwidth) * n))  # type: ignore[arg-type]
+    )
+    return max(1, min(half, max(1, n_starts - 1)))
+
+
+def _local_table(
+    n: int, length: int, n_blocks: int, half: int
+) -> tuple[NDArray[np.int32], NDArray[np.float64]]:
+    """Precompute the per-block candidate starts and their truncated triangular CDF.
+
+    Block ``i`` is drawn from the starts within ``half`` observations of its own position
+    ``i * length``, with weights falling off linearly to zero at the edge of the window.
+    The kernel is truncated at the ends of the series (no wrap), so a block never runs
+    past the last observation. Candidates outside the window carry zero weight and can
+    never be drawn; the table is built once and shared by every replicate.
+    """
+    n_starts = max(1, n - length + 1)
+    pos = np.minimum(np.arange(n_blocks, dtype=np.int64) * length, n_starts - 1)
+    offsets = np.arange(-half, half + 1, dtype=np.int64)
+    raw = pos[:, None] + offsets[None, :]
+    inside = (raw >= 0) & (raw < n_starts)
+    weights = np.where(inside, 1.0 - np.abs(offsets)[None, :] / (half + 1.0), 0.0)
+    cand = np.clip(raw, 0, n_starts - 1).astype(np.int32)
+    return cand, np.cumsum(weights, axis=1)
+
+
+def _local_draw(
+    rng: np.random.Generator, cand: NDArray[np.int32], cdf: NDArray[np.float64], n_blocks: int
+) -> NDArray[np.int32]:
+    """Draw one start per block from the precomputed local CDF (inverse-CDF sampling)."""
+    rows = cdf[:n_blocks]
+    u = rng.random(n_blocks) * rows[:, -1]
+    picks = (rows < u[:, None]).sum(axis=1)
+    np.minimum(picks, cand.shape[1] - 1, out=picks)
+    return cand[np.arange(n_blocks), picks]
+
+
+@register_chunk_executor(LocalBlock)
+def _local(
+    data: NDArray[np.float64],
+    spec: LocalBlock,
+    streams: ReplicateStreams,
+    n_obs: int,
+    sim_dtype: np.dtype[np.floating],
+    out_values: NDArray[np.floating] | None = None,
+    out_indices: NDArray[np.int32] | None = None,
+) -> tuple[NDArray[np.floating], NDArray[np.int32]]:
+    length = _effective_length(spec.block_length, data, "circular", n_obs)
+    n_blocks = _ceil_div(n_obs, length)
+    half = _local_half_width(spec.bandwidth, n_obs, n_obs - length + 1)
+    cand, cdf = _local_table(n_obs, length, n_blocks, half)
+
+    def starts_fn(g: np.random.Generator, _n: int, _length: int, nb: int) -> NDArray[np.int32]:
+        return _local_draw(g, cand, cdf, nb)
+
+    return _batched_block(
+        data,
+        streams,
+        length,
+        starts_fn,
         wrap=False,
         sim_dtype=sim_dtype,
         out_values=out_values,

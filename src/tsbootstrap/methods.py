@@ -29,6 +29,7 @@ from pydantic import AliasChoices, BaseModel, ConfigDict, Field, field_validator
 
 BlockLength = Union[int, Literal["auto"]]
 MeanBlockLength = Union[float, Literal["auto"]]
+LocalBandwidth = Union[float, Literal["auto"]]
 
 
 def _check_block_length(v: BlockLength) -> BlockLength:
@@ -97,6 +98,40 @@ class CircularBlock(BaseMethodSpec):
     kind: Literal["circular_block"] = "circular_block"
     block_length: BlockLength = "auto"
     _v = field_validator("block_length", mode="before")(_check_block_length)
+
+
+def _check_bandwidth(v: LocalBandwidth) -> LocalBandwidth:
+    # bool is an int subclass; reject it. A fraction of n, so (0, 1].
+    if isinstance(v, bool):
+        raise ValueError("bandwidth must be a number in (0, 1] or 'auto', not a bool")  # noqa: TRY004
+    if isinstance(v, (int, float)) and not (math.isfinite(v) and 0.0 < v <= 1.0):
+        raise ValueError("bandwidth must be a finite number in (0, 1] or 'auto'")
+    return v
+
+
+class LocalBlock(BaseMethodSpec):
+    """Local block bootstrap (Paparoditis-Politis 2002): blocks drawn near their own position.
+
+    A moving block bootstrap draws every block from the whole series, which assumes the
+    series is stationary. The local block bootstrap instead draws the start of the i-th
+    block from a triangular-kernel-weighted neighbourhood of that block's own position
+    (``i * block_length``), so resampled blocks stay close to where they came from and the
+    local structure of a slowly varying series survives resampling. As the bandwidth
+    shrinks towards one observation, each block is reproduced in place; as it grows to the
+    whole series, this becomes :class:`MovingBlock`.
+
+    ``bandwidth`` is the kernel half-width as a fraction of the series length n, in
+    ``(0, 1]``, or ``"auto"`` for ``1 / sqrt(n)`` (the half-width grows like ``sqrt(n)``,
+    the usual rate for a local method). Blocks do not wrap: a block never runs past the
+    last observation, so only ``n - block_length + 1`` starts exist and the kernel is
+    truncated at the ends of the series.
+    """
+
+    kind: Literal["local_block"] = "local_block"
+    block_length: BlockLength = "auto"
+    bandwidth: LocalBandwidth = "auto"
+    _v = field_validator("block_length", mode="before")(_check_block_length)
+    _b = field_validator("bandwidth", mode="before")(_check_bandwidth)
 
 
 def _check_mean_block_length(v: MeanBlockLength) -> MeanBlockLength:
@@ -307,6 +342,7 @@ OBSERVATION_RESAMPLING = (
     IID,
     MovingBlock,
     CircularBlock,
+    LocalBlock,
     StationaryBlock,
     NonOverlappingBlock,
     TaperedBlock,
@@ -318,6 +354,7 @@ __all__ = [
     "IID",
     "MovingBlock",
     "CircularBlock",
+    "LocalBlock",
     "StationaryBlock",
     "NonOverlappingBlock",
     "TaperedBlock",

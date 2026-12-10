@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
+from pydantic import ValidationError
 
 from tests._helpers.dgp import ar1
 from tsbootstrap.api import bootstrap
 from tsbootstrap.errors import Codes, MethodConfigError
 from tsbootstrap.methods import (
     CircularBlock,
+    LocalBlock,
     MovingBlock,
     NonOverlappingBlock,
     StationaryBlock,
@@ -118,3 +120,99 @@ class TestWrapPositionsInt64:
         got = wrap_positions(starts, offsets, n)
         assert got.dtype == np.int32
         np.testing.assert_array_equal(got, [4, n - 1, 12])
+
+
+class TestLocalBlock:
+    """Local block bootstrap: blocks drawn near their own position, no wrap."""
+
+    def test_local_blocks_are_contiguous_and_never_wrap(self):
+        x = np.arange(N, dtype=float)  # values == indices
+        res = bootstrap(x, method=LocalBlock(block_length=5), n_bootstraps=8, random_state=0)
+        for sample in res:
+            idx = sample.values.astype(int)
+            for block in _full_blocks(idx, 5):
+                assert np.all(np.diff(block) == 1)  # contiguous, no wrap
+                assert block[0] <= N - 5  # a legal non-wrapping start
+
+    @staticmethod
+    def _mean_distance_from_own_position(res, length: int) -> float:
+        gaps = []
+        for sample in res:
+            idx = sample.values.astype(int)
+            starts = idx[::length]
+            pos = np.minimum(np.arange(len(starts)) * length, len(idx) - length)
+            gaps.append(np.abs(starts - pos).mean())
+        return float(np.mean(gaps))
+
+    def test_blocks_stay_near_their_own_position(self):
+        # The defining property: a local draw clusters around each block's own position,
+        # while a moving block draw is uniform over every legal start.
+        x = np.arange(400.0)
+        length = 8
+        local = bootstrap(
+            x, method=LocalBlock(block_length=length), n_bootstraps=20, random_state=3
+        )
+        uniform = bootstrap(
+            x, method=MovingBlock(block_length=length), n_bootstraps=20, random_state=3
+        )
+        local_gap = self._mean_distance_from_own_position(local, length)
+        uniform_gap = self._mean_distance_from_own_position(uniform, length)
+        assert local_gap < 0.25 * uniform_gap
+
+    def test_narrow_bandwidth_hugs_the_original_position(self):
+        x = np.arange(200.0)
+        res = bootstrap(
+            x, method=LocalBlock(block_length=4, bandwidth=0.001), n_bootstraps=10, random_state=5
+        )
+        for sample in res:
+            idx = sample.values.astype(int)
+            starts = idx[::4]
+            pos = np.minimum(np.arange(len(starts)) * 4, len(idx) - 4)
+            assert np.abs(starts - pos).max() <= 1
+
+    def test_wide_bandwidth_is_defined_and_bounded(self):
+        x = np.arange(100.0)
+        res = bootstrap(
+            x, method=LocalBlock(block_length=5, bandwidth=1.0), n_bootstraps=4, random_state=2
+        )
+        assert res.values().shape == (4, 100)
+
+    def test_local_block_is_deterministic_per_seed(self):
+        x = ar1(0.5, 80, 6)
+        a = bootstrap(x, method=LocalBlock(block_length=6), n_bootstraps=8, random_state=7)
+        b = bootstrap(x, method=LocalBlock(block_length=6), n_bootstraps=8, random_state=7)
+        np.testing.assert_array_equal(a.values(), b.values())
+        c = bootstrap(x, method=LocalBlock(block_length=6), n_bootstraps=8, random_state=8)
+        assert not np.array_equal(a.values(), c.values())
+
+    def test_auto_bandwidth_runs(self):
+        x = ar1(0.7, 200, 5)
+        res = bootstrap(x, method=LocalBlock(), n_bootstraps=4, random_state=0)
+        assert res.values().shape == (4, 200)
+
+    def test_multivariate_runs(self):
+        x = np.column_stack([ar1(0.6, 120, 1), ar1(0.4, 120, 2)])
+        res = bootstrap(x, method=LocalBlock(block_length=6), n_bootstraps=3, random_state=1)
+        assert res.values().shape == (3, 120, 2)
+
+    @pytest.mark.parametrize("bandwidth", [0, -0.5, 1.5, float("inf")])
+    def test_bandwidth_out_of_range_raises(self, bandwidth):
+        with pytest.raises(ValidationError):
+            LocalBlock(bandwidth=bandwidth)
+
+    def test_bandwidth_rejects_bool(self):
+        with pytest.raises(ValidationError):
+            LocalBlock(bandwidth=True)
+
+    def test_explicit_block_length_over_n_raises(self):
+        x = np.arange(20.0)
+        with pytest.raises(MethodConfigError) as info:
+            bootstrap(x, method=LocalBlock(block_length=25), n_bootstraps=2)
+        assert info.value.code == Codes.BLOCK_LENGTH_GT_N
+
+    def test_metadata_names_the_method(self):
+        from tsbootstrap.metadata import metadata_for
+
+        meta = metadata_for(LocalBlock())
+        assert meta.name == "local_block"
+        assert meta.preserves_temporal_dependence is True
