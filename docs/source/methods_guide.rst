@@ -55,6 +55,23 @@ CircularBlock
 Circular block bootstrap (Politis-Romano 1992). Blocks wrap around the series
 end, which avoids edge effects.
 
+LocalBlock
+~~~~~~~~~~
+
+.. code-block:: python
+
+   from tsbootstrap import LocalBlock
+   method = LocalBlock(block_length="auto", bandwidth="auto")
+
+Local block bootstrap (Paparoditis-Politis 2002). Each block is drawn from a
+triangular-kernel-weighted neighbourhood of its own position in the series
+instead of from the whole series, so the local structure of a slowly varying
+(not stationary) series survives resampling. ``bandwidth`` is the kernel
+half-width as a fraction of the series length, or ``"auto"`` for ``1/sqrt(n)``;
+blocks never wrap. With a narrow bandwidth each block is nearly reproduced in
+place, with a wide one this approaches ``MovingBlock``. It runs on the numpy
+backend only.
+
 StationaryBlock
 ~~~~~~~~~~~~~~~
 
