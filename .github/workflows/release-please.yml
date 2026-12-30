@@ -25,7 +25,7 @@ jobs:
       contents: write # zizmor: ignore[excessive-permissions] release-please tags commits and publishes the GitHub Release
       pull-requests: write # zizmor: ignore[excessive-permissions] release-please maintains the rolling release pull request
     steps:
-      - uses: googleapis/release-please-action@551209b7dd10cb61b2fbcdce28aa097d1e689759 # v5.0.3
+      - uses: googleapis/release-please-action@27f1e904f8f8f51ba798e71484ab92895a74d0dc # v5.0.4
         with:
           # Use a PAT, not the default GITHUB_TOKEN: a release made with the default
           # token will not trigger the publish workflow (release.yml).
