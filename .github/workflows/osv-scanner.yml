@@ -49,7 +49,7 @@ jobs:
         run: git checkout "$GITHUB_BASE_REF"
 
       - name: Scan the base branch
-        uses: google/osv-scanner-action/osv-scanner-action@32d3cd482bdadfb38b186c0ad1b031902d55d932 # v2.7.1
+        uses: google/osv-scanner-action/osv-scanner-action@b063649de1d90608953d3544d68935524358a428 # v2.8.1
         continue-on-error: true
         with:
           scan-args: |-
@@ -61,7 +61,7 @@ jobs:
         run: git checkout -f "$GITHUB_SHA"
 
       - name: Scan the pull request head
-        uses: google/osv-scanner-action/osv-scanner-action@32d3cd482bdadfb38b186c0ad1b031902d55d932 # v2.7.1
+        uses: google/osv-scanner-action/osv-scanner-action@b063649de1d90608953d3544d68935524358a428 # v2.8.1
         continue-on-error: true
         with:
           scan-args: |-
@@ -70,7 +70,7 @@ jobs:
             --lockfile=./uv.lock
 
       - name: Fail only on a newly introduced vulnerability
-        uses: google/osv-scanner-action/osv-reporter-action@32d3cd482bdadfb38b186c0ad1b031902d55d932 # v2.7.1
+        uses: google/osv-scanner-action/osv-reporter-action@b063649de1d90608953d3544d68935524358a428 # v2.8.1
         with:
           scan-args: |-
             --output=results.sarif
@@ -102,7 +102,7 @@ jobs:
 
       - name: Scan the locked dependencies
         id: scan
-        uses: google/osv-scanner-action/osv-scanner-action@32d3cd482bdadfb38b186c0ad1b031902d55d932 # v2.7.1
+        uses: google/osv-scanner-action/osv-scanner-action@b063649de1d90608953d3544d68935524358a428 # v2.8.1
         continue-on-error: true
         with:
           scan-args: |-
@@ -115,7 +115,7 @@ jobs:
         run: test -s results.json
 
       - name: Report advisories without failing the build
-        uses: google/osv-scanner-action/osv-reporter-action@32d3cd482bdadfb38b186c0ad1b031902d55d932 # v2.7.1
+        uses: google/osv-scanner-action/osv-reporter-action@b063649de1d90608953d3544d68935524358a428 # v2.8.1
         with:
           scan-args: |-
             --output=results.sarif
