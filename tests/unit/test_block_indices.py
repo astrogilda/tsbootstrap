@@ -14,6 +14,7 @@ from tsbootstrap.methods import (
     LocalBlock,
     MovingBlock,
     NonOverlappingBlock,
+    SeasonalBlock,
     StationaryBlock,
 )
 
@@ -215,4 +216,125 @@ class TestLocalBlock:
 
         meta = metadata_for(LocalBlock())
         assert meta.name == "local_block"
+        assert meta.preserves_temporal_dependence is True
+
+
+class TestSeasonalBlock:
+    """Generalized seasonal block bootstrap (Dudek et al. 2014)."""
+
+    @pytest.mark.parametrize(("length", "period"), [(5, 12), (7, 4), (4, 4), (3, 1)])
+    def test_seasonal_phase_alignment_every_observation(self, length: int, period: int):
+        # Block length need not be a multiple of period; every resampled index
+        # must still match the target position's seasonal phase mod period.
+        n = 73
+        x = np.arange(n, dtype=float)
+        res = bootstrap(
+            x,
+            method=SeasonalBlock(block_length=length, period=period),
+            n_bootstraps=12,
+            random_state=0,
+        )
+        expected_phase = np.arange(n) % period
+        for sample in res:
+            idx = sample.indices
+            assert idx is not None
+            assert idx.shape == (n,)
+            np.testing.assert_array_equal(idx % period, expected_phase)
+            for block in _full_blocks(idx, length):
+                assert np.all(np.diff(block) == 1)
+                assert block[0] <= n - length
+
+    def test_preserves_deterministic_seasonal_cycle(self):
+        period = 12
+        n = 84
+        cycle = np.arange(n, dtype=float) % period
+        res = bootstrap(
+            cycle,
+            method=SeasonalBlock(block_length=5, period=period),
+            n_bootstraps=8,
+            random_state=4,
+        )
+        for sample in res:
+            np.testing.assert_array_equal(sample.values, cycle)
+
+    def test_circular_seasonal_block_wraps_and_aligns_starts(self):
+        n = 60  # multiple of period=12
+        period = 12
+        length = 7
+        x = np.arange(n, dtype=float)
+        res = bootstrap(
+            x,
+            method=SeasonalBlock(block_length=length, period=period, circular=True),
+            n_bootstraps=20,
+            random_state=1,
+        )
+        wrapped = False
+        expected_phase = np.arange(n) % period
+        for sample in res:
+            idx = sample.indices
+            assert idx is not None
+            np.testing.assert_array_equal(idx % period, expected_phase)
+            for block in _full_blocks(idx, length):
+                assert np.all(np.diff(block) % n == 1)
+                if np.any(np.diff(block) != 1):
+                    wrapped = True
+        assert wrapped
+
+    def test_seasonal_block_is_deterministic_per_seed(self):
+        x = ar1(0.5, 96, 6)
+        a = bootstrap(
+            x, method=SeasonalBlock(block_length=5, period=12), n_bootstraps=8, random_state=7
+        )
+        b = bootstrap(
+            x, method=SeasonalBlock(block_length=5, period=12), n_bootstraps=8, random_state=7
+        )
+        np.testing.assert_array_equal(a.values(), b.values())
+        np.testing.assert_array_equal(a.indices(), b.indices())
+        c = bootstrap(
+            x, method=SeasonalBlock(block_length=5, period=12), n_bootstraps=8, random_state=8
+        )
+        assert not np.array_equal(a.values(), c.values())
+
+    def test_auto_block_length_and_multivariate_shapes(self):
+        x1d = ar1(0.6, 120, 1)
+        res1d = bootstrap(x1d, method=SeasonalBlock(period=12), n_bootstraps=5, random_state=0)
+        assert res1d.values().shape == (5, 120)
+        assert res1d.indices().shape == (5, 120)
+
+        x2d = np.column_stack([ar1(0.6, 120, 1), ar1(0.4, 120, 2)])
+        res2d = bootstrap(
+            x2d,
+            method=SeasonalBlock(block_length=5, period=12),
+            n_bootstraps=4,
+            random_state=1,
+        )
+        assert res2d.values().shape == (4, 120, 2)
+        assert res2d.indices().shape == (4, 120)
+
+    @pytest.mark.parametrize("period", [0, -1, -12])
+    def test_invalid_period_raises(self, period: int):
+        with pytest.raises(ValidationError):
+            SeasonalBlock(period=period)
+
+    def test_period_rejects_bool(self):
+        with pytest.raises(ValidationError):
+            SeasonalBlock(period=True)
+
+    def test_explicit_block_length_over_n_raises(self):
+        x = np.arange(20.0)
+        with pytest.raises(MethodConfigError) as info:
+            bootstrap(x, method=SeasonalBlock(block_length=25, period=4), n_bootstraps=2)
+        assert info.value.code == Codes.BLOCK_LENGTH_GT_N
+
+    def test_missing_phase_start_raises(self):
+        x = np.arange(10.0)
+        with pytest.raises(MethodConfigError) as info:
+            bootstrap(x, method=SeasonalBlock(block_length=8, period=5), n_bootstraps=2)
+        assert info.value.code == Codes.INVALID_PARAMETER
+
+    def test_metadata_names_the_method(self):
+        from tsbootstrap.metadata import metadata_for
+
+        meta = metadata_for(SeasonalBlock(period=12))
+        assert meta.name == "seasonal_block"
         assert meta.preserves_temporal_dependence is True
