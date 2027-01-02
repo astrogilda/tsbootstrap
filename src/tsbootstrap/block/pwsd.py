@@ -36,6 +36,7 @@ from tsbootstrap.methods import (
     MeanBlockLength,
     MovingBlock,
     NonOverlappingBlock,
+    SeasonalBlock,
     StationaryBlock,
 )
 
@@ -269,7 +270,7 @@ def panel_method_block_lengths(
         return resolve_panel_block_lengths(
             method.block_length, flat_data, indptr, kind="stationary", stacklevel=stacklevel
         )
-    if isinstance(method, (MovingBlock, CircularBlock, NonOverlappingBlock)):
+    if isinstance(method, (MovingBlock, CircularBlock, NonOverlappingBlock, SeasonalBlock)):
         return resolve_panel_block_lengths(
             method.block_length, flat_data, indptr, kind="circular", stacklevel=stacklevel
         ).astype(np.int64)

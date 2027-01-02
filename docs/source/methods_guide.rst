@@ -72,6 +72,21 @@ blocks never wrap. With a narrow bandwidth each block is nearly reproduced in
 place, with a wide one this approaches ``MovingBlock``. It runs on the numpy
 backend only.
 
+SeasonalBlock
+~~~~~~~~~~~~~
+
+.. code-block:: python
+
+   from tsbootstrap import SeasonalBlock
+   method = SeasonalBlock(block_length="auto", period=12)
+
+Generalized seasonal block bootstrap (Dudek, Leskow, Paparoditis, and Politis
+2014). Each block is drawn uniformly from valid starting positions that share
+the same seasonal phase as the target block position
+(``start % period == target_position % period``), so ``block_length`` need not
+be a multiple of ``period``. Set ``circular=True`` to allow blocks to wrap
+around the series end. It runs on the numpy backend only.
+
 StationaryBlock
 ~~~~~~~~~~~~~~~
 

@@ -134,6 +134,35 @@ class LocalBlock(BaseMethodSpec):
     _b = field_validator("bandwidth", mode="before")(_check_bandwidth)
 
 
+def _check_period(v: int) -> int:
+    # bool is an int subclass; reject it (ValueError -> ValidationError).
+    if isinstance(v, bool):
+        raise ValueError("period must be an integer >= 1, not a bool")  # noqa: TRY004
+    if isinstance(v, int) and v < 1:
+        raise ValueError("period must be >= 1")
+    return v
+
+
+class SeasonalBlock(BaseMethodSpec):
+    """Generalized seasonal block bootstrap (Dudek-Leskow-Paparoditis-Politis 2014).
+
+    Draws each block of length ``block_length`` uniformly from valid starting positions
+    that share the same seasonal phase as the target block position
+    (``start % period == target_position % period``). Unlike earlier seasonal block
+    bootstraps, ``block_length`` need not be a multiple of ``period``.
+
+    With ``period=1``, every position shares the same phase and this reduces to
+    :class:`MovingBlock` (or :class:`CircularBlock` when ``circular=True``).
+    """
+
+    kind: Literal["seasonal_block"] = "seasonal_block"
+    block_length: BlockLength = "auto"
+    period: int = Field(default=1, ge=1)
+    circular: bool = False
+    _v = field_validator("block_length", mode="before")(_check_block_length)
+    _p = field_validator("period", mode="before")(_check_period)
+
+
 def _check_mean_block_length(v: MeanBlockLength) -> MeanBlockLength:
     # A real mean length of at least 1; bool is rejected (ValueError -> ValidationError).
     if isinstance(v, bool):
@@ -343,6 +372,7 @@ OBSERVATION_RESAMPLING = (
     MovingBlock,
     CircularBlock,
     LocalBlock,
+    SeasonalBlock,
     StationaryBlock,
     NonOverlappingBlock,
     TaperedBlock,
@@ -355,6 +385,7 @@ __all__ = [
     "MovingBlock",
     "CircularBlock",
     "LocalBlock",
+    "SeasonalBlock",
     "StationaryBlock",
     "NonOverlappingBlock",
     "TaperedBlock",
