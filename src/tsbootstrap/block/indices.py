@@ -17,7 +17,14 @@ from numpy.typing import NDArray
 
 from tsbootstrap.block.pwsd import resolve_block_length
 from tsbootstrap.dispatch import register_chunk_executor
-from tsbootstrap.methods import CircularBlock, LocalBlock, MovingBlock, NonOverlappingBlock
+from tsbootstrap.errors import Codes, MethodConfigError
+from tsbootstrap.methods import (
+    CircularBlock,
+    LocalBlock,
+    MovingBlock,
+    NonOverlappingBlock,
+    SeasonalBlock,
+)
 from tsbootstrap.rng import ReplicateStreams
 
 _FLOAT64 = np.dtype(np.float64)
@@ -298,6 +305,53 @@ def _local(
         length,
         starts_fn,
         wrap=False,
+        sim_dtype=sim_dtype,
+        out_values=out_values,
+        out_indices=out_indices,
+    )
+
+
+@register_chunk_executor(SeasonalBlock)
+def _seasonal(
+    data: NDArray[np.float64],
+    spec: SeasonalBlock,
+    streams: ReplicateStreams,
+    n_obs: int,
+    sim_dtype: np.dtype[np.floating],
+    out_values: NDArray[np.floating] | None = None,
+    out_indices: NDArray[np.int32] | None = None,
+) -> tuple[NDArray[np.floating], NDArray[np.int32]]:
+    length = _effective_length(spec.block_length, data, "circular", n_obs)
+    period = spec.period
+    n_starts = n_obs if spec.circular else n_obs - length + 1
+    n_blocks = _ceil_div(n_obs, length)
+    phases = (np.arange(n_blocks, dtype=np.int64) * length) % period
+    max_phase = int(np.max(phases))
+    if max_phase >= n_starts:
+        raise MethodConfigError(
+            f"SeasonalBlock(block_length={length}, period={period}, circular={spec.circular}) "
+            f"has no valid start for seasonal phase {max_phase} with n_obs={n_obs} "
+            f"(only {n_starts} valid block start(s)); reduce block_length or period, or set circular=True.",
+            code=Codes.INVALID_PARAMETER,
+            context={
+                "block_length": length,
+                "period": period,
+                "n_obs": n_obs,
+                "n_starts": n_starts,
+            },
+        )
+    counts = (n_starts - 1 - phases) // period + 1
+
+    def starts_fn(g: np.random.Generator, _n: int, _length: int, nb: int) -> NDArray[np.int32]:
+        q = g.integers(0, counts[:nb], dtype=np.int64)
+        return (phases[:nb] + q * period).astype(np.int32)
+
+    return _batched_block(
+        data,
+        streams,
+        length,
+        starts_fn,
+        wrap=spec.circular,
         sim_dtype=sim_dtype,
         out_values=out_values,
         out_indices=out_indices,
